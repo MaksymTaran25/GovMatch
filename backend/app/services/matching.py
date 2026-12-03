@@ -26,9 +26,10 @@ SIM_FLOOR = 0.58       # similarity floor: every warehouse program above it is a
 ADJACENT_TAIL = 15     # programs just below the floor kept as adjacent context
 MAX_CANDIDATES = int(os.environ.get("MAX_CANDIDATES", "400"))  # safety valve on the candidate set
 # How many candidates the local model reads per query, best embedding score first.
-# A program it did not read can be shown as adjacent context, never as a fit.
-# 0 reads every candidate. See scripts/judge_cap.py for how the default was chosen.
-JUDGE_TOP_K = int(os.environ.get("JUDGE_TOP_K", "0"))
+# A program it did not read can be shown as adjacent context, never as a fit, so a
+# cap shortens the list below the first screen in exchange for a faster cold query.
+# 0 reads every candidate. scripts/judge_cap.py measures the trade (README has the table).
+JUDGE_TOP_K = int(os.environ.get("JUDGE_TOP_K", "120"))
 MIN_SHOWN = 5      # below this many real fits, adjacent programs fill in
 HISTORY_TOP_N = 15 # award history fetched for the cards shown in full (matches UI TOP_N)
 
