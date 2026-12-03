@@ -1,78 +1,65 @@
-# Demo script (~3 min)
+# Demo walkthrough (about 3 minutes)
 
-## Setup (before judges arrive)
+The script from the hackathon demo, updated to match the app as it is now.
 
-**One command tells you if everything is wired:**
+## Before
+
 ```bash
-bash scripts/check_stack.sh        # must end "All 6 checks passed — demo ready."
+bash scripts/check_stack.sh                         # MongoDB, backend, frontend
+cd backend && uv run python scripts/verify.py       # must end "0 failed"
 ```
 
-The backend (Server 1) runs as a launchd service — it starts at login and restarts itself if
-it dies. First start after boot takes ~30s (local LLM model load). Useful commands:
-```bash
-bash backend/scripts/install_service.sh status    # is Server 1 up, which judge
-bash backend/scripts/install_service.sh restart   # after code changes
-bash backend/scripts/install_service.sh logs      # tail the log
-```
-Frontend: `cd frontend && npm run dev -- --port 5174`. Server 2 (Vibha's matcher, if demoed):
-`cd server2 && uvicorn app.main:app --port 8002` — its `/health` must say `GovMatch Server 1`,
-not `mock_data`.
-
-**No API keys — that's deliberate.** All intelligence runs locally. Full regression battery:
-`cd backend && uv run python scripts/verify.py` — must end `0 failed`.
-
-**Rehearse each demo case once before judging** — the LLM's verdicts are cached, so a
-rehearsed case builds in ~1s on stage; an unrehearsed one takes ~14s (still fine — the loading
-card explains it's a local model reading every program).
+Run each company you plan to show once beforehand, or let `uv run python scripts/prewarm.py` do
+it for the five sample companies. The model's verdicts are cached, so a company it has seen builds
+its map in a few seconds. A new one waits about a minute while the model reads its 120 closest
+programs (60 to 86 seconds on an Apple M5 Max).
 
 ## The story
 
-**1. The problem (15s).** "A founder thinks in terms of their product and customers. The
-government thinks in agencies, CFDA numbers, and eligibility categories. Billions go unclaimed
-because founders never find out they qualify."
+**1. The problem (15 seconds).** A founder thinks in products and customers. The government
+thinks in agencies, assistance listing numbers and applicant types. Founders do not find the
+programs they could apply to because the two vocabularies do not meet.
 
-**2. Live: AI Healthcare case (60s).** Click the 🏥 chip → Find my opportunities.
-- Point at the extracted profile chips: "No forms — it read the description like an analyst."
-- Build the map. While loading: "It's translating startup language into government language,
-  searching Grants.gov live, and joining three federal datasets."
-- Top card: **Research Grants in Clinical Informatics (NIH)** — fit tier, match %, award range,
-  deadline, and the four explanations (why / concerns / verify / next steps).
-- **The differentiator** — "Who else has received this money?": recipients, median award,
-  **3 recipients in Utah, including University of Utah**. "This isn't a search result — it's
-  underwriting evidence from USAspending."
-- Scroll: **✓ Small businesses eligible** badges — "We parse the official applicant types; when a
-  program only funds nonprofits or universities, we say a for-profit likely can't apply instead
-  of wasting the founder's week."
+**2. AI Healthcare sample (60 seconds).** Click the sample, then Continue.
 
-**3. Similar companies + agency map (30s).** "Here are SBIR recipients working on similar
-technology — **Epitel, a Utah company, $3.7M from HHS**. Proof this path works from where you
-are. And the agency map shows where your people are: NIH for grants, HHS/DOD/NSF for SBIR."
+- The confirm screen shows the profile read out of the text, with no form to fill in. Anything
+  missing is asked here.
+- While the map builds: it searches Grants.gov live, scores every stored program against the
+  description, and a local model reads the closest ones.
+- Open the top card: tier, relevance, award range, deadline, the model's one-line reason, and the
+  four fields (why you may fit, what could disqualify you, verify before applying, next steps).
+- "Who else got this money": recipients, median and in-state recipients among the 100 most recent
+  awards under the program, from USAspending.
+- "Small businesses eligible" comes from the official applicant types on the listing. When a
+  program only funds universities or nonprofits, the card says a for-profit likely cannot apply.
 
-**4. The honesty trap (30s).** Start over → 👨‍👩‍👧 Youth Marketplace chip → run.
-- **⚖️ Honest read banner**: "Federal grants are a weak fit for this business model."
-- "Zero fake 'likely fits'. SBIR requires R&D — a consumer marketplace doesn't qualify, so we
-  say so, and pivot to Utah state programs, SBA lending, and government-as-customer instead.
-  We'd rather be trusted than impressive."
+**3. The sidebar (30 seconds).** "Companies like you that got funded" lists SBIR/STTR recipients
+since 2018 on the same topics, in-state ones first. The SBIR pathway cards in the list are the
+agencies behind those awards.
 
-**5. Utah advantage + close (30s).** Scroll to 🏔️ Utah programs. "Federal + state in one map.
-Export the report, hand it to your accountant. This is a funding analyst for every startup —
-today it's grants and SBIR; the same architecture extends to loans, procurement, and incentives."
+**4. The honest answer (30 seconds).** Start over, pick the Youth Marketplace sample.
 
-## If wifi dies
-Everything except Grants.gov/USAspending is local (SBIR in MongoDB + embeddings). The map still
-builds with SBIR pathways, similar companies, and Utah programs.
+- An "Honest read" card says federal grants are a weak fit for this business model.
+- No green cards. SBIR funds R&D and a consumer marketplace is not R&D, so the map says so and
+  points at state programs and SBA lending instead.
 
-## Q&A ammo
-- **Data**: Grants.gov search2 + fetchOpportunity (live), SBIR bulk awards 2018+ (39.8K, local MongoDB text index), USAspending v2 by CFDA (live), curated Utah programs. All official, all free, no keys.
-- **AI layer**: fully local — embeddings retrieve, a **local LLM (Qwen3-4B on MLX, Apple's
-  ML framework) reads every shortlisted program's synopsis and judges real relevance** with a
-  one-line "Analyst" reason on each card; deterministic gates (eligibility codes, R&D requirement,
-  foreign-affairs filter) keep it honest. **Zero API keys, zero per-request cost, zero data leaves
-  the machine, works on hostile wifi.** Point at the "Analyst" line on a card when asked "where's
-  the LLM?".
-- **Stack**: MongoDB (NoSQL document store, weighted text index) + GraphQL API (`/graphql`,
-  GraphiQL explorer works live; GraphQL-only, no REST). FastAPI + React/TypeScript.
-- **Eligibility**: parsed from the official applicantTypes codes on each listing (small business
-  = code 23). Framed as guidance, never as a determination.
-- **Why not RAG over everything?** 2-4 sources done deeply beats shallow everything — per the
-  brief. The CFDA number is the join key that turns a listing into evidence.
+**5. Utah programs and the report (30 seconds).** A Utah company also gets the relevant state
+programs in the sidebar. "Export report" prints the map.
+
+**6. Extended search (optional).** From the first screen: crawl a funding site that is not on
+Grants.gov (a state portal, an agency's program pages) and filter its pages in one place.
+
+## Questions that came up
+
+- **Where is the data from?** Grants.gov `search2` and `fetchOpportunity`, the SBIR.gov bulk
+  award file (39,847 awards from 2018 to 2024, in MongoDB with a text index), USAspending v2 by
+  assistance listing number, and a hand-written list of Utah programs. All public, none needs a key.
+- **Where is the model?** Embeddings find candidates; a local model (Qwen3-4B) reads each
+  candidate's synopsis and gives the verdict and the reason line on the card; fixed rules
+  (applicant types, the R&D requirement, the foreign-affairs filter) have the last word. Nothing
+  about the company is sent to a hosted model.
+- **Is the eligibility answer reliable?** It is read from the applicant-type codes on each listing
+  (small business is code 23) and shown as guidance. Every card says what to verify.
+- **Why these sources and not more?** The assistance listing number joins a grant listing to its
+  award history, which is what turns a search result into evidence. A few sources joined properly
+  were worth more in two days than many sources side by side.
