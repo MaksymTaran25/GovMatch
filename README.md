@@ -292,3 +292,7 @@ scripts/            check_stack.sh
 
 Max (backend, frontend, data pipeline), Vibha (`server2/`), James (the site crawler that
 Extended search grew out of). AI Builder Hackathon, August 2026.
+
+## License
+
+[MIT](LICENSE).
