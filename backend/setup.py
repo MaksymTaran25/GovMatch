@@ -9,6 +9,7 @@ Idempotent: safe to re-run; skips what's already done. Needs: uv, and either Doc
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import shutil
@@ -75,7 +76,7 @@ def ensure_mongo() -> None:
 
 
 def ensure_sbir_csv() -> None:
-    step("SBIR bulk award data (~350MB, one-time download)")
+    step("SBIR bulk award data (~370MB, one-time download)")
     CSV.parent.mkdir(parents=True, exist_ok=True)
     if CSV.exists() and CSV.stat().st_size > 100_000_000:
         print("already downloaded")
@@ -101,6 +102,15 @@ def sbir_loaded() -> bool:
         return False
 
 
+def harvest_line(stdout: str) -> str:
+    """One line out of the summary the harvester prints as JSON; "" if there is none."""
+    try:
+        summary = json.loads(stdout[stdout.index("{"):])
+        return f"{summary['found']} programs found, {summary['enriched']} stored with details ({summary['seconds']:.0f}s)"
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-llm", action="store_true", help="skip local LLM model download")
@@ -114,7 +124,7 @@ def main() -> None:
     ensure_mongo()
     ensure_sbir_csv()
 
-    step("Load SBIR awards into MongoDB (39.8K rows, ~1 min)")
+    step("Load SBIR awards into MongoDB (39.8K rows)")
     if sbir_loaded():
         print("already loaded")
     else:
@@ -122,7 +132,7 @@ def main() -> None:
 
     step("Harvest Grants.gov opportunities into the warehouse (every posted and forecast program, under a minute, needs internet)")
     r = run(["uv", "run", "python", "-m", "app.ingest.harvest"], cwd=HERE, capture_output=True)
-    print((r.stdout or "").strip().splitlines()[-1] if r.stdout else (r.stderr or "").strip()[-300:])
+    print(harvest_line(r.stdout or "") or (r.stderr or "").strip()[-300:] or "the harvester printed nothing")
 
     step("Embedding model (bge-small, ~65MB, one-time)")
     run(["uv", "run", "python", "-c", "from app.services import embeddings; embeddings.warmup(); print('ready')"], cwd=HERE)
