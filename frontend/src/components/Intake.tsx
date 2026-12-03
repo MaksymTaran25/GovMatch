@@ -87,7 +87,7 @@ export default function Intake({ onExtracted, onExtendedSearch }: Props) {
             </ul>
             <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-hairline pt-4">
               <div>
-                <dt className="num text-[18px] leading-none text-ink">1,600+</dt>
+                <dt className="num text-[18px] leading-none text-ink">1,300+</dt>
                 <dd className="mt-1 text-[12px] text-ash">open and forecast federal programs</dd>
               </div>
               <div>

@@ -34,8 +34,8 @@ export default function OpportunityMap({ data, onBack }: { data: MatchResponse; 
             )}
           </h2>
           <p className="mt-2 text-[15px] text-graphite">
-            {federal.length} federal programs reviewed
-            {s.total_potential_value_usd ? ` · ${fmtUSD(s.total_potential_value_usd)}+ potential award value` : ''}
+            {federal.length} federal programs shown
+            {s.total_potential_value_usd ? ` · ${fmtUSD(s.total_potential_value_usd)} in combined award ceilings` : ''}
             {s.closing_within_90_days ? ` · ${s.closing_within_90_days} closing within 90 days` : ''}
           </p>
         </div>
