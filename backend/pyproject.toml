@@ -1,7 +1,7 @@
 [project]
 name = "govmatch"
 version = "0.1.0"
-description = "Add your description here"
+description = "GovMatch backend: matches a startup's description to US federal funding programs"
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=0.122.0",
@@ -9,11 +9,31 @@ dependencies = [
     "fastapi>=0.141.1",
     "fastembed>=0.8.0",
     "httpx>=0.28.1",
-    "lxml>=6.1.1",
     "mlx-lm>=0.31.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
-    "pydantic-settings>=2.15.0",
+    "numpy>=2.0",
+    "pydantic>=2.9",
     "pymongo>=4.17.0",
     "python-dotenv>=1.2.2",
     "strawberry-graphql[fastapi]>=0.324.0",
     "uvicorn[standard]>=0.52.3",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-p no:anyio"  # anyio ships a pytest plugin these tests do not use
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+# E501: long lines are mostly prompt text and URLs. B905: the zips here pair lists
+# built from one another.
+ignore = ["E501", "B905"]

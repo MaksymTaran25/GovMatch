@@ -8,4 +8,7 @@ dist/
 *.npy
 .DS_Store
 **/data/raw/
-backend/data/logs/
+# downloaded data, logs and the embedding model
+backend/data/
+.pytest_cache/
+.ruff_cache/
