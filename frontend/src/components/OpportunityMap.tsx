@@ -68,7 +68,7 @@ export default function OpportunityMap({ data, onBack }: { data: MatchResponse; 
             </button>
           )}
           <p className="pt-6 text-[12px] leading-relaxed text-ash">
-            Guidance generated from official data — not an eligibility determination. Verify with the listing before applying.
+            Guidance generated from official data - not an eligibility determination. Verify with the listing before applying.
           </p>
         </div>
 
@@ -188,6 +188,11 @@ function Card({ o, index }: { o: Opportunity; index: number }) {
           {h && h.similar_companies > 0 && (
             <div className="mt-6 border-t border-hairline pt-5">
               <div className="text-[12px] uppercase tracking-wider text-ash">Who else got this money</div>
+              <p className="mt-1 text-[12px] text-graphite">
+                {o.source === 'sbir'
+                  ? 'SBIR/STTR awards since 2018 on similar topics'
+                  : 'The 100 most recent awards under this program (USAspending)'}
+              </p>
               <div className="mt-3 grid grid-cols-3 gap-4 sm:max-w-[420px]">
                 <Mini value={String(h.similar_companies)} label="recipients" />
                 <Mini value={fmtUSD(h.median_award_usd)} label="median award" />

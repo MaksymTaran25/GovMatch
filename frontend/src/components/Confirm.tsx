@@ -64,7 +64,7 @@ export default function Confirm({ extract, onRun, onBack }: Props) {
       {extract.followups.length > 0 && (
         <div className="card mt-6 p-6">
           <div className="text-[12px] uppercase tracking-wider text-ash">A few quick questions</div>
-          <p className="mt-1 text-[13px] text-graphite">Optional — each answer sharpens the match.</p>
+          <p className="mt-1 text-[13px] text-graphite">Optional - each answer sharpens the match.</p>
           <div className="mt-5 space-y-4">
             {extract.followups.map((q) => (
               <label key={q.field} className="block">

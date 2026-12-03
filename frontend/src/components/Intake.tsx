@@ -36,7 +36,7 @@ export default function Intake({ onExtracted, onExtendedSearch }: Props) {
             Tell us about <em>your</em> company.
           </h1>
           <p className="mt-5 max-w-[520px] text-[17px] leading-relaxed text-graphite">
-            We'll map the federal funding you may qualify for — and show you who else already received it.
+            We'll map the federal funding you may qualify for - and show you who else already received it.
           </p>
 
           <div className="mt-10">
@@ -81,14 +81,14 @@ export default function Intake({ onExtracted, onExtendedSearch }: Props) {
           <div className="card p-6">
             <div className="text-[12px] uppercase tracking-wider text-ash">What you'll get</div>
             <ul className="mt-4 space-y-4">
-              <Item title="Ranked opportunities" body="Live federal grants and SBIR pathways, each with an honest fit tier — including when the answer is 'probably not'." />
+              <Item title="Ranked opportunities" body="Live federal grants and SBIR pathways, each with an honest fit tier - including when the answer is 'probably not'." />
               <Item title="Plain-English reasoning" body="Why you may fit, what could disqualify you, what to verify, and what to do next." />
               <Item title="Who else got the money" body="Real recipients, medians and in-state awards from USAspending and SBIR.gov." />
             </ul>
             <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-hairline pt-4">
               <div>
-                <dt className="num text-[18px] leading-none text-ink">900+</dt>
-                <dd className="mt-1 text-[12px] text-ash">programs, refreshed nightly</dd>
+                <dt className="num text-[18px] leading-none text-ink">1,600+</dt>
+                <dd className="mt-1 text-[12px] text-ash">open and forecast federal programs</dd>
               </div>
               <div>
                 <dt className="num text-[18px] leading-none text-ink">39.8K</dt>

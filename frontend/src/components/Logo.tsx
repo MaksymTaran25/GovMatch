@@ -1,5 +1,5 @@
 /** GovMatch mark: a compass rose drawn in the map's own hairlines, with the
- *  north point filled in cobalt — "the one direction worth taking". */
+ *  north point filled in cobalt - "the one direction worth taking". */
 export default function Logo({ size = 22, wordmark = true }: { size?: number; wordmark?: boolean }) {
   return (
     <span className="inline-flex items-center gap-2.5">

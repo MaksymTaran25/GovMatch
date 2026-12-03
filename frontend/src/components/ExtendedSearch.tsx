@@ -74,7 +74,7 @@ export default function ExtendedSearch({ onBack }: { onBack: () => void }) {
         Extended <em>search</em>
       </h2>
       <p className="mt-2 max-w-[620px] text-[15px] leading-relaxed text-graphite">
-        Crawl any funding site — an agency program page, a state portal — and read every subpage
+        Crawl any funding site - an agency program page, a state portal - and read every subpage
         in one place. Useful for sources that aren't in Grants.gov.
       </p>
 
@@ -128,7 +128,7 @@ export default function ExtendedSearch({ onBack }: { onBack: () => void }) {
 
       {busy && (
         <p className="mt-8 text-[15px] text-graphite">
-          Crawling {url} — following internal links up to {pages} pages…
+          Crawling {url} - following internal links up to {pages} pages…
         </p>
       )}
 
