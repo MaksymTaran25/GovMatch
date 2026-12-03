@@ -58,7 +58,7 @@ def ensure_mongo() -> None:
                 return
             time.sleep(1.5)
     if platform.system() == "Darwin" and shutil.which("brew"):
-        print("Docker not available — installing MongoDB via Homebrew…")
+        print("Docker not available - installing MongoDB via Homebrew…")
         run(["brew", "tap", "mongodb/brew"], capture_output=True)
         run(["brew", "trust", "mongodb/brew"], capture_output=True)
         run(["brew", "install", "mongodb-community"])
@@ -106,7 +106,7 @@ def main() -> None:
     ap.add_argument("--no-llm", action="store_true", help="skip local LLM model download")
     args = ap.parse_args()
 
-    print(f"GovMatch Server 1 setup — {platform.system()} {platform.machine()}")
+    print(f"GovMatch Server 1 setup - {platform.system()} {platform.machine()}")
 
     step("Python dependencies")
     run(["uv", "sync"], cwd=HERE, check=True)
@@ -120,16 +120,16 @@ def main() -> None:
     else:
         run(["uv", "run", "python", "-m", "app.ingest.sbir_ingest", "2018"], cwd=HERE, check=True)
 
-    step("Harvest Grants.gov opportunities into the warehouse (~900 programs, ~20s, needs internet)")
+    step("Harvest Grants.gov opportunities into the warehouse (every posted and forecast program, under a minute, needs internet)")
     r = run(["uv", "run", "python", "-m", "app.ingest.harvest"], cwd=HERE, capture_output=True)
     print((r.stdout or "").strip().splitlines()[-1] if r.stdout else (r.stderr or "").strip()[-300:])
 
-    step("Embedding model (bge-small, ~130MB, one-time)")
+    step("Embedding model (bge-small, ~65MB, one-time)")
     run(["uv", "run", "python", "-c", "from app.services import embeddings; embeddings.warmup(); print('ready')"], cwd=HERE)
 
     step("Local LLM relevance judge")
     if args.no_llm:
-        print("skipped (--no-llm) — matching runs on embeddings + rules")
+        print("skipped (--no-llm) - matching runs on embeddings + rules")
     elif IS_APPLE_SILICON:
         print("Apple Silicon → MLX (Qwen3-4B, ~2.5GB, one-time)…")
         run(["uv", "run", "python", "-c",

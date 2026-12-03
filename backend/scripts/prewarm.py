@@ -3,7 +3,7 @@
 Runs the exact sample-company texts the UI's chips send, through the same
 extract -> match flow, so every (profile x program) verdict is computed and
 stored in MongoDB. On stage those cases then return in ~2s instead of minutes,
-and — verified — with byte-identical results.
+and - verified - with byte-identical results.
 
     uv run python scripts/prewarm.py            # all demo cases
     uv run python scripts/prewarm.py healthcare cyber
@@ -51,7 +51,10 @@ def load_cases() -> dict[str, str]:
     out = {}
     for lab, txt in zip(labels, texts):
         key = re.sub(r"[^a-z]", "", lab.lower())[:12] or f"case{len(out)}"
-        out[key] = txt.encode().decode("unicode_escape")
+        # A double-quoted TypeScript string reads as a JSON string here. Decoding it
+        # as "unicode_escape" would turn the en dash in "$500K\u2013$2M" into three
+        # other characters, and the cache would be warmed for a text nobody sends.
+        out[key] = json.loads(f'"{txt}"')
     return out
 
 

@@ -1,7 +1,7 @@
 """Nightly harvester: sweep Grants.gov across every domain, enrich each opportunity
 (synopsis, award data, applicant-type eligibility), upsert into MongoDB.
 
-This is Server 1's "smart scraper" — it stocks the warehouse so downstream
+This is Server 1's "smart scraper" - it stocks the warehouse so downstream
 processes (Server 2) have a full corpus without waiting for user searches.
 
 Usage:
@@ -23,8 +23,9 @@ import time
 from datetime import datetime, timezone
 
 from ..models import Opportunity
-from ..services import eligibility, grants_gov, store
-from ..services.matching import _grants_hit_to_opp, _num, _strip_html
+from ..services import grants_gov
+from ..services.matching import DETAIL_FIELDS, _grants_hit_to_opp, enrich
+from ..services.textmatch import any_stem
 
 log = logging.getLogger("harvest")
 
@@ -57,29 +58,15 @@ DOMAINS: dict[str, list[str]] = {
 }
 
 
-def _enrich(o: Opportunity, d: dict) -> None:
-    syn = d.get("synopsis") or {}
-    o.award_floor_usd = _num(syn.get("awardFloor"))
-    o.award_ceiling_usd = _num(syn.get("awardCeiling"))
-    o.estimated_total_funding_usd = _num(syn.get("estimatedFunding"))
-    o.expected_awards = int(_num(syn.get("numberOfAwards")) or 0) or None
-    o.cost_sharing = syn.get("costSharing") in (True, "true", "Yes", "yes")
-    o.summary = _strip_html(syn.get("synopsisDesc") or "")[:1500]
-    if syn.get("responseDateStr"):
-        import re
-
-        m = re.match(r"(\d{4})-(\d{2})-(\d{2})", syn["responseDateStr"])
-        if m:
-            o.close_date = f"{m.group(2)}/{m.group(3)}/{m.group(1)}"
-    flag, descs = eligibility.evaluate(syn.get("applicantTypes") or [], o.summary)
-    o.eligibility_flag = flag
-    o.eligible_applicants = descs[:8]
+# A sweep that returns less than this share of the programs already held is treated
+# as a failed sweep, not as that many programs having closed overnight.
+MIN_SWEEP_SHARE = 0.5
 
 
 def _tag_by_keywords(o: Opportunity) -> list[str]:
     """Literal keyword tags (fast, precise, low recall). Combined with embedding tags below."""
-    text = f"{o.title} {o.summary}".lower()
-    return sorted(dom for dom, kws in DOMAINS.items() if any(k.lower() in text for k in kws))
+    text = f"{o.title} {o.summary}"
+    return sorted(dom for dom, kws in DOMAINS.items() if any_stem(text, kws))
 
 
 def _tag_by_embeddings(opps: list[Opportunity], threshold: float = 0.52) -> dict[str, list[str]]:
@@ -122,10 +109,12 @@ async def harvest(dry_run: bool = False, tag: bool = False, rows_each: int = 40)
         details.update(await grants_gov.fetch_details_many(ids[i:i + 50]))
         if (i // 50) % 5 == 0 or i + 50 >= len(ids):
             log.info("enriched %d/%d", min(i + 50, len(ids)), len(ids))
+    enriched: set[str] = set()
     for o in opps:
         d = details.get(o.source_id.removeprefix("gg-"))
         if d:
-            _enrich(o, d)
+            enrich(o, d)
+            enriched.add(o.source_id)
 
     # 3. domain tags: literal keywords ∪ semantic embeddings (all programs), optional LLM on top
     kw_tags = {o.source_id: _tag_by_keywords(o) for o in opps}
@@ -136,7 +125,7 @@ async def harvest(dry_run: bool = False, tag: bool = False, rows_each: int = 40)
         tagged = await _tag_domains(opps, domains_by_id)
 
     # 4. upsert everything; mark anything no longer on Grants.gov as archived
-    await asyncio.to_thread(_upsert_all, opps, domains_by_id)
+    await asyncio.to_thread(_upsert_all, opps, domains_by_id, enriched)
     archived = await asyncio.to_thread(_archive_missing, {o.source_id for o in opps})
 
     summary = {
@@ -144,7 +133,7 @@ async def harvest(dry_run: bool = False, tag: bool = False, rows_each: int = 40)
         "finished_at": datetime.now(timezone.utc).isoformat(),
         "seconds": round(time.time() - t0, 1),
         "found": len(hits),
-        "enriched": len(details),
+        "enriched": len(enriched),
         "archived_stale": archived,
         "llm_tagged": tagged,
         "eligibility": _count(opps, "eligibility_flag"),
@@ -155,11 +144,21 @@ async def harvest(dry_run: bool = False, tag: bool = False, rows_each: int = 40)
     return summary
 
 
+def _sweep_looks_complete(found: int, held: int) -> bool:
+    """Whether a sweep that found `found` programs can be trusted to say which of the
+    `held` ones are gone."""
+    return found > 0 and found >= MIN_SWEEP_SHARE * held
+
+
 def _archive_missing(live_ids: set[str]) -> int:
     """Opportunities in the warehouse that Grants.gov no longer lists: flag, don't delete."""
     from ..services.store import _db, _now
 
     col = _db().opportunities
+    held = col.count_documents({"source": "grants_gov", "archived_at": {"$exists": False}})
+    if not _sweep_looks_complete(len(live_ids), held):
+        log.warning("sweep found %d programs against %d held: archiving skipped", len(live_ids), held)
+        return 0
     res = col.update_many(
         {"source": "grants_gov", "source_id": {"$nin": list(live_ids)}, "archived_at": {"$exists": False}},
         {"$set": {"archived_at": _now()}},
@@ -167,16 +166,28 @@ def _archive_missing(live_ids: set[str]) -> int:
     return res.modified_count
 
 
-def _upsert_all(opps: list[Opportunity], domains_by_id: dict[str, list[str]]) -> None:
+def _stored_doc(o: Opportunity, domains: list[str], enriched: bool, now: str) -> dict:
+    """What a sweep writes for one opportunity. If its details could not be fetched
+    this time, the detail fields are left out so the ones already stored survive."""
+    doc = o.model_dump()
+    doc["fit_tier"] = o.fit_tier.value
+    doc["domains"] = domains
+    if enriched:
+        doc["harvested_at"] = now
+    else:
+        for f in DETAIL_FIELDS:
+            doc.pop(f, None)
+    return doc
+
+
+def _upsert_all(opps: list[Opportunity], domains_by_id: dict[str, list[str]], enriched: set[str]) -> None:
     from ..services.store import _db, _now
 
     col = _db().opportunities
     for o in opps:
-        doc = o.model_dump()
-        doc["fit_tier"] = o.fit_tier.value
-        doc["domains"] = domains_by_id.get(o.source_id, [])
-        doc["harvested_at"] = _now()
-        col.update_one({"source_id": o.source_id}, {"$set": doc}, upsert=True)
+        doc = _stored_doc(o, domains_by_id.get(o.source_id, []), o.source_id in enriched, _now())
+        # it is in today's sweep, so it is live again even if an earlier sweep archived it
+        col.update_one({"source_id": o.source_id}, {"$set": doc, "$unset": {"archived_at": ""}}, upsert=True)
     col.create_index("domains")
     col.create_index("agency")
     col.create_index("eligibility_flag")

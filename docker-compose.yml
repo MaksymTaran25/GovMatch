@@ -1,4 +1,4 @@
-# MongoDB for the GovMatch warehouse — identical on macOS / Linux / Windows.
+# MongoDB for the GovMatch warehouse - identical on macOS / Linux / Windows.
 #   docker compose up -d        # start
 #   docker compose down         # stop (data persists in the named volume)
 # Server 1 then connects to mongodb://localhost:27017 (the default MONGO_URL).
@@ -7,7 +7,7 @@ services:
     image: mongo:7
     container_name: govmatch-mongo
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"   # this machine only: the database has no login
     volumes:
       - govmatch-mongo:/data/db
     restart: unless-stopped

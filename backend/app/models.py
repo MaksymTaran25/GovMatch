@@ -32,11 +32,6 @@ class FollowUpQuestion(BaseModel):
     question: str
 
 
-class ExtractResponse(BaseModel):
-    profile: StartupProfile
-    followups: list[FollowUpQuestion] = Field(default_factory=list)
-
-
 class QueryPlan(BaseModel):
     """Startup language translated into government-search vocabulary."""
 

@@ -1,4 +1,4 @@
-"""GraphQL API (strawberry) — mirrors the REST surface at /graphql.
+"""GraphQL API (strawberry) - mirrors the REST surface at /graphql.
 
 Field names stay snake_case (auto_camel_case off) so the frontend types are
 identical across REST and GraphQL.
@@ -13,9 +13,13 @@ from strawberry.scalars import JSON
 from strawberry.schema.config import StrawberryConfig
 
 from . import models
-from .services import llm, matching, person as person_svc, sbir, store
+from .services import llm, matching, sbir, store
+from .services import person as person_svc
 
 
+def _clamp(limit: int, most: int) -> int:
+    """A page size between 1 and `most`. MongoDB reads a limit of 0 as "no limit"."""
+    return max(1, min(limit, most))
 
 
 @strawberry.experimental.pydantic.type(model=models.StartupProfile, all_fields=True)
@@ -178,7 +182,7 @@ class Query:
         import asyncio
 
         return await asyncio.to_thread(
-            store.stored_opportunities, search, min(limit, 500), domain, eligibility, agency
+            store.stored_opportunities, search, _clamp(limit, 500), domain, eligibility, agency
         )
 
     @strawberry.field
@@ -186,7 +190,7 @@ class Query:
         """Nightly harvester run log: when it ran, how many found/enriched, per-domain counts."""
         import asyncio
 
-        return await asyncio.to_thread(store.harvest_runs, min(limit, 100))
+        return await asyncio.to_thread(store.harvest_runs, _clamp(limit, 100))
 
     @strawberry.field
     async def sbir_awards(
@@ -195,7 +199,8 @@ class Query:
         """Full-text search over the 39.8K-award SBIR corpus (from MongoDB)."""
         import asyncio
 
-        rows = await asyncio.to_thread(sbir.search_awards, search, state, min(limit, 100))
+        limit = _clamp(limit, 100)
+        rows = await asyncio.to_thread(sbir.search_awards, search, state, limit)
         return [
             SbirAward(
                 company=r.get("company") or "", title=r.get("title") or "",
@@ -212,22 +217,23 @@ class Query:
         """Recent profile->map runs with their results (from MongoDB)."""
         import asyncio
 
-        return await asyncio.to_thread(store.stored_match_runs, min(limit, 50))
+        return await asyncio.to_thread(store.stored_match_runs, _clamp(limit, 50))
 
     @strawberry.field
     async def award_history(self, limit: int = 20) -> JSON:
         """Cached USAspending recipient stats per CFDA program set (from MongoDB)."""
         import asyncio
 
-        return await asyncio.to_thread(store.stored_award_history, min(limit, 100))
+        return await asyncio.to_thread(store.stored_award_history, _clamp(limit, 100))
 
     @strawberry.field
     async def scrape_site(self, url: str, max_pages: int = 25, max_depth: int = 2) -> JSON:
-        """Extended search: recursively crawl a site (agency page, program listing) and
-        return structured pages — titles, meta, headings, text, links."""
+        """Extended search: crawl a public site (agency page, program listing) and return
+        its pages: title, description, headings, text, links. Addresses that are not on
+        the public internet are refused."""
         from .services.scraper import scrape_site_async
 
-        return await scrape_site_async(url, max_pages=min(max_pages, 100), max_depth=min(max_depth, 4))
+        return await scrape_site_async(url, max_pages=_clamp(max_pages, 100), max_depth=max(0, min(max_depth, 4)))
 
     @strawberry.field
     async def match_person(self, person: JSON) -> JSON:

@@ -28,7 +28,7 @@ case "${1:-install}" in
   logs) tail -n 40 -f "$LOG_DIR/backend.log" ;;
   restart)
     launchctl kickstart -k "gui/$(id -u)/$LABEL"
-    echo "restarting $LABEL — MLX model load takes ~30s"; sleep 8; status; exit 0 ;;
+    echo "restarting $LABEL - MLX model load takes ~30s"; sleep 8; status; exit 0 ;;
   uninstall)
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
     rm -f "$PLIST"; echo "removed $LABEL"; exit 0 ;;
@@ -61,7 +61,7 @@ EOF
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-echo "installed $LABEL — starts at login, restarts on crash, port $PORT, logs in $LOG_DIR"
+echo "installed $LABEL - starts at login, restarts on crash, port $PORT, logs in $LOG_DIR"
 echo "waiting for MLX model load…"
 for i in $(seq 1 40); do
   sleep 3

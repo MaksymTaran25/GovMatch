@@ -52,9 +52,12 @@ def main(min_year: int = 2018) -> None:
                 "abstract": row[29],
             })
             if len(batch) >= 5000:
-                col.insert_many(batch); n += len(batch); batch = []
+                col.insert_many(batch)
+                n += len(batch)
+                batch = []
         if batch:
-            col.insert_many(batch); n += len(batch)
+            col.insert_many(batch)
+            n += len(batch)
 
     col.create_index(
         [("title", TEXT), ("abstract", TEXT), ("company", TEXT)],

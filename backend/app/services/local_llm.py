@@ -1,12 +1,16 @@
-"""Local LLM relevance judge — MLX on Apple Silicon (in-process, no keys, offline).
+"""Local LLM relevance judge: MLX on Apple Silicon (in-process, no keys, offline).
 
 The embedding scorer retrieves; this decides. For each candidate the LLM reads the
 program's synopsis against the startup profile and returns a structured verdict:
 relevance 0-100, fit tier, one-line reason, and whether a for-profit startup could
 realistically apply. Verdicts blend with the embedding score in matching.py.
 
-Backends, in order: MLX (mlx-lm, Metal GPU, ~0.6s/judgment on M-series) → Ollama
-(if MLX unavailable) → no-op. The pipeline never depends on any of them.
+Backends, in order: MLX (mlx-lm, Metal GPU), then Ollama if MLX is unavailable,
+then none. The pipeline never depends on any of them.
+
+A verdict is model output, so it is checked before anything uses it or stores it
+(`normalize`): a reply that is not the four fields in their expected types is dropped
+and the program counts as unread.
 """
 from __future__ import annotations
 
@@ -18,7 +22,7 @@ import re
 import threading
 from typing import Optional
 
-from ..models import StartupProfile
+from ..models import FitTier, StartupProfile
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +55,7 @@ _backend: Optional[str] = None  # "mlx" | "ollama" | "none"
 
 
 def _cache_key(profile_text: str, cand: dict) -> str:
-    """A verdict is a pure function of (profile, program text) — cache it in Mongo so
+    """A verdict is a pure function of (profile, program text) - cache it in Mongo so
     repeated matches for similar companies skip the GPU entirely."""
     import hashlib
 
@@ -63,10 +67,12 @@ def _cache_key(profile_text: str, cand: dict) -> str:
 
 
 def _cache_get(keys: list[str]) -> dict[str, dict]:
+    """Stored verdicts that still pass `normalize`; a malformed one is judged again."""
     try:
         from .store import _db
 
-        return {d["_id"]: d["verdict"] for d in _db().llm_verdicts.find({"_id": {"$in": keys}})}
+        found = {d["_id"]: normalize(d.get("verdict")) for d in _db().llm_verdicts.find({"_id": {"$in": keys}})}
+        return {k: v for k, v in found.items() if v}
     except Exception:
         return {}
 
@@ -85,6 +91,8 @@ def _cache_put(items: dict[str, dict]) -> None:
             col.update_one({"_id": k}, {"$set": {"verdict": v, "model": MLX_MODEL, "at": now}}, upsert=True)
     except Exception:
         log.exception("llm verdict cache write failed")
+
+
 _mlx = None  # (model, tokenizer)
 _mlx_lock = threading.Lock()  # MLX generation is not thread-safe; serialize calls
 _init_lock = threading.Lock()
@@ -153,7 +161,45 @@ def _prompt_for(profile_text: str, cand: dict) -> str:
     )
 
 
+_TIERS = {t.value for t in FitTier}
+REASON_MAX = 300
+
+
+def normalize(v) -> Optional[dict]:
+    """A verdict in the one shape the pipeline reads, or None if it is not a verdict.
+
+    relevance: a number, clamped to 0-100. fit_tier: one of the four tier values.
+    startup_can_apply: a boolean (missing counts as True, so the model's silence never
+    demotes a program). reason: text, cut to REASON_MAX characters."""
+    if not isinstance(v, dict):
+        return None
+    rel, tier = v.get("relevance"), v.get("fit_tier")
+    if isinstance(rel, bool) or tier not in _TIERS:
+        return None
+    try:
+        rel = float(rel)
+    except (TypeError, ValueError):
+        return None
+    if rel != rel:  # NaN
+        return None
+    can = v.get("startup_can_apply", True)
+    if isinstance(can, str):
+        can = can.strip().lower() not in ("false", "no", "0")
+    reason = v.get("reason")
+    return {
+        "relevance": max(0.0, min(100.0, rel)),
+        "fit_tier": tier,
+        "startup_can_apply": bool(can),
+        "reason": (reason if isinstance(reason, str) else "").strip()[:REASON_MAX],
+    }
+
+
 def _parse(raw: str) -> Optional[dict]:
+    """The verdict in a model reply, validated, or None."""
+    return normalize(_parse_raw(raw))
+
+
+def _parse_raw(raw: str) -> Optional[dict]:
     raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.S)
     m = re.search(r"\{.*\}", raw, flags=re.S)
     if m:

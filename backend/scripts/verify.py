@@ -4,6 +4,7 @@ Usage: uv run python scripts/verify.py [base_url]
 """
 from __future__ import annotations
 
+import concurrent.futures as cf
 import json
 import re
 import sys
@@ -36,7 +37,12 @@ CASES = {
     "youth": "We're a Utah technology startup running a marketplace that connects parents with local youth activities and enrichment programs. 8 employees, $750K revenue, $1M raised. Looking for $250K–$1M for expansion and technology development.",
     "vague": "We make an app.",
     "idaho": "We're a Boise, Idaho robotics company doing agricultural automation research. 12 employees, $400K revenue. Need $1M for R&D.",
+    # no technology in it, only the letters "ai" inside "raised" and "aim"
+    "bakery": "We are a family bakery in Ohio. We raised $750 by crowdfunding and aim to open a second shop with 10 to 20 employees.",
 }
+# One match may wait this long. A description the local model has not seen before is
+# the slow case: it reads the candidate programs one at a time.
+MATCH_TIMEOUT = 300
 
 passed, failed = 0, 0
 
@@ -51,7 +57,7 @@ def check(name: str, cond: bool, detail: str = ""):
         print(f"  FAIL  {name}  {detail}")
 
 
-def _post(path: str, body: dict, timeout: int = 90) -> dict:
+def _post(path: str, body: dict, timeout: int = MATCH_TIMEOUT) -> dict:
     req = urllib.request.Request(
         f"{BASE}{path}", json.dumps(body).encode(), {"content-type": "application/json"}
     )
@@ -85,7 +91,7 @@ def run_case(name: str, text: str) -> dict:
     ut = [o for o in opps if o["source"] == "utah"]
 
     check("responds", bool(opps), "empty opportunity list")
-    check(f"latency {dt:.1f}s < 300s", dt < 300)
+    check(f"latency {dt:.1f}s < {MATCH_TIMEOUT}s", dt < MATCH_TIMEOUT)
     tier_rank = {"likely_fit": 3, "potential_fit": 2, "adjacent": 1, "not_a_fit": 0}
     keys = [(tier_rank[o["fit_tier"]], o["score"]) for o in fed]
     check("sorted by tier then score", keys == sorted(keys, reverse=True))
@@ -102,9 +108,15 @@ def run_case(name: str, text: str) -> dict:
 
     if name == "vague":
         check("followups fire for vague input", len(ex["followups"]) >= 2, f"got {len(ex['followups'])}")
-    if name == "youth":
+    if name in ("youth", "bakery"):
         check("honesty note fires", bool(d["summary"]["overall_note"]))
         check("no green badges", all(o["fit_tier"] != "likely_fit" for o in opps))
+        check("nothing shown as a fit", all(o["fit_tier"] == "adjacent" for o in fed), str([o["fit_tier"] for o in fed]))
+    if name == "bakery":
+        check("no technology read into it", profile.get("technology") == [], str(profile.get("technology")))
+        check("$750 is 750 dollars", profile.get("capital_raised_usd") == 750, str(profile.get("capital_raised_usd")))
+        check("no SBIR pathway card", all(o["source"] != "sbir" for o in opps))
+        check("no 'similar companies' list", not d.get("similar_companies"))
     elif name in ("healthcare", "manufacturing", "cyber"):
         check("no false honesty note", not d["summary"]["overall_note"], d["summary"]["overall_note"][:60])
         check("has likely fits", any(o["fit_tier"] == "likely_fit" for o in fed))
@@ -113,7 +125,7 @@ def run_case(name: str, text: str) -> dict:
     if name == "idaho":
         check("no Utah section for Idaho company", not ut)
         check("state extracted ID", profile.get("state") == "ID", str(profile.get("state")))
-    elif name != "vague":
+    elif name not in ("vague", "bakery"):
         check("Utah section for UT company", len(ut) > 0)
     return d
 
@@ -161,8 +173,6 @@ except Exception as e:
 
 # concurrency: 3 parallel matches must all succeed
 print("\n== concurrency (3 parallel) ==")
-import concurrent.futures as cf
-
 profile = extract(CASES["healthcare"])["profile"]
 t0 = time.time()
 with cf.ThreadPoolExecutor(3) as pool:

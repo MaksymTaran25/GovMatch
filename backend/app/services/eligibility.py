@@ -4,17 +4,16 @@ Grants.gov applicantTypes ids that can cover a for-profit startup:
   23  Small businesses
   22  For-profit organizations other than small businesses
   99  Unrestricted
-  25  Others (free-text clarification — ambiguous, needs verification)
+  25  Others (free-text clarification - ambiguous, needs verification)
 Everything else (nonprofits, universities, governments, tribes, individuals)
 does not cover a for-profit company.
 """
 from __future__ import annotations
 
+import re
+
 STARTUP_OK = {"23", "22", "99"}
 AMBIGUOUS = {"25"}
-
-
-import re
 
 # Phrases in a synopsis that mean "institutions only" even when the applicant-type
 # codes are the vague "Others". The codes are structured but coarse; the prose is
@@ -73,6 +72,7 @@ def _shorten(desc: str) -> str:
         "Independent school districts": "School districts",
         "Small businesses": "Small businesses",
         "For-profit organizations other than small businesses": "For-profit organizations",
+        "For profit organizations other than small businesses": "For-profit organizations",
         "Individuals": "Individuals",
         "Unrestricted (i.e., open to any type of entity above), subject to any clarification in text field entitled \"Additional Information on Eligibility\"": "Unrestricted",
     }

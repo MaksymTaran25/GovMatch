@@ -9,6 +9,7 @@ import httpx
 SEARCH_URL = "https://api.grants.gov/v1/api/search2"
 FETCH_URL = "https://api.grants.gov/v1/api/fetchOpportunity"
 OPP_LINK = "https://www.grants.gov/search-results-detail/{id}"
+MAX_CONCURRENT_FETCHES = 16  # a match can ask for a few hundred records at once
 
 
 async def search(
@@ -31,7 +32,7 @@ async def search(
 
 
 async def search_all(statuses: str = "posted|forecasted", page: int = 500) -> list[dict[str, Any]]:
-    """Every opportunity on Grants.gov for the given statuses — paginated, no keyword.
+    """Every opportunity on Grants.gov for the given statuses - paginated, no keyword.
     ~1.7K records as of Aug 2026; 4 requests."""
     out: list[dict[str, Any]] = []
     async with httpx.AsyncClient() as client:
@@ -75,19 +76,15 @@ async def search_many(keywords: list[str], rows_each: int = 25) -> list[dict[str
     return list(seen.values())
 
 
-async def fetch_details(opportunity_id: str | int) -> dict[str, Any]:
-    """Full record for one opportunity: synopsis, award floor/ceiling, description."""
-    async with httpx.AsyncClient() as client:
-        r = await client.post(FETCH_URL, json={"opportunityId": int(opportunity_id)}, timeout=20)
-        r.raise_for_status()
-        return r.json().get("data") or {}
-
-
 async def fetch_details_many(ids: list[str | int]) -> dict[str, dict[str, Any]]:
-    """Fetch full records for many opportunities concurrently. Returns {id: data}."""
+    """Full records (synopsis, award floor/ceiling, applicant types) for many
+    opportunities, a bounded number at a time. Returns {id: data}; an id whose
+    request failed is absent."""
+    gate = asyncio.Semaphore(MAX_CONCURRENT_FETCHES)
 
     async def one(client: httpx.AsyncClient, oid) -> tuple[str, dict]:
-        r = await client.post(FETCH_URL, json={"opportunityId": int(oid)}, timeout=20)
+        async with gate:
+            r = await client.post(FETCH_URL, json={"opportunityId": int(oid)}, timeout=20)
         r.raise_for_status()
         return str(oid), r.json().get("data") or {}
 

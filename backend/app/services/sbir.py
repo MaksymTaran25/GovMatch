@@ -5,7 +5,7 @@ official bulk CSV ingested by app.ingest.sbir_ingest. Used two ways:
 1. history stats for "who got funded for similar technology"
 2. synthesized "SBIR/STTR pathway" opportunity cards per top funding agency
 
-If mongod is unreachable, every function degrades to empty results — the app
+If mongod is unreachable, every function degrades to empty results - the app
 keeps working without the SBIR slice (same contract as a live-API outage).
 """
 from __future__ import annotations
@@ -60,7 +60,7 @@ _PROJECTION = {
 def similar_awards(topics: list[str], state: Optional[str], limit: int = 400) -> list[dict]:
     """OR-of-phrases retrieval: one $text query per topic phrase (quoted = exact
     phrase match), merged by max score. Mirrors the tight topical semantics we
-    want — a single stray word shouldn't match."""
+    want - a single stray word shouldn't match."""
     phrases = []
     for t in topics:
         clean = re.sub(r"[^a-zA-Z0-9 ]", " ", t).strip().lower()
@@ -106,13 +106,6 @@ def search_awards(search: str, state: Optional[str], limit: int = 20) -> list[di
     except Exception:
         log.exception("Mongo warehouse search failed")
         return []
-
-
-def history_for_topics(topics: list[str], state: Optional[str]) -> Optional[HistoricalStats]:
-    rows = similar_awards(topics, state)
-    if not rows:
-        return None
-    return _stats(rows, state)
 
 
 def _stats(rows: list[dict], state: Optional[str], agency_short: Optional[str] = None) -> HistoricalStats:
@@ -171,7 +164,7 @@ def pathway_opportunities(topics: list[str], state: Optional[str], max_agencies:
             Opportunity(
                 source="sbir",
                 source_id=f"sbir-{short.lower()}",
-                title=f"SBIR/STTR — {short} America's Seed Fund pathway",
+                title=f"SBIR/STTR - {short} America's Seed Fund pathway",
                 agency=agency,
                 program="SBIR/STTR",
                 status="recurring program",

@@ -1,32 +1,34 @@
-"""GovMatch API — Government Opportunity Finder backend.
+"""GovMatch API: Government Opportunity Finder backend.
 
 All data access is GraphQL at /graphql (GraphiQL explorer in a browser).
 The only REST route is the ops health check.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .gql import router as graphql_router
-from .services import llm, local_llm
+from .services import embeddings, llm, local_llm
 
 logging.basicConfig(level=logging.INFO)
 
-app = FastAPI(title="GovMatch", version="0.2.0")
 
-
-@app.on_event("startup")
-async def _warmup():
-    import asyncio
-
-    from .services import embeddings, local_llm
-
-    loop = asyncio.get_event_loop()
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    """Start loading both models in the background, so the server answers /api/health
+    at once and the first match does not pay for the load."""
+    loop = asyncio.get_running_loop()
     loop.run_in_executor(None, embeddings.warmup)
     loop.run_in_executor(None, local_llm.warmup)  # MLX model load (~30s, once)
+    yield
+
+
+app = FastAPI(title="GovMatch", version="0.2.0", lifespan=_lifespan)
 
 
 app.add_middleware(

@@ -1,6 +1,6 @@
 """LLM seam: Claude when ANTHROPIC_API_KEY is set, deterministic mock otherwise.
 
-Every public function degrades gracefully — an API failure falls back to the
+Every public function degrades gracefully - an API failure falls back to the
 mock path so the demo never depends on a key or the network being healthy.
 """
 from __future__ import annotations
@@ -8,12 +8,13 @@ from __future__ import annotations
 import logging
 import os
 import re
-from typing import Optional
 
 from pydantic import BaseModel, Field
 
 from ..models import Explanation, FitTier, FollowUpQuestion, QueryPlan, StartupProfile
 from . import vocab
+from .states import find_state
+from .textmatch import has_stem
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +78,7 @@ async def _extract_claude(text: str) -> tuple[StartupProfile, list[FollowUpQuest
             "for a government-funding matching tool. Infer conservatively: only fill fields the "
             "text supports. Dollar fields are integers in USD (e.g. $1M ARR -> 1000000). "
             "state is the two-letter US state code. List a field in missing_critical only if it is "
-            "one of: state, employees, capital_need_max_usd, industry — and truly absent."
+            "one of: state, employees, capital_need_max_usd, industry - and truly absent."
         ),
         messages=[{"role": "user", "content": text}],
         output_format=_ExtractOut,
@@ -92,71 +93,79 @@ async def _extract_claude(text: str) -> tuple[StartupProfile, list[FollowUpQuest
     return out.profile, followups
 
 
-_STATE_NAMES = {
-    "utah": "UT", "california": "CA", "texas": "TX", "new york": "NY", "colorado": "CO",
-    "idaho": "ID", "nevada": "NV", "arizona": "AZ", "washington": "WA", "oregon": "OR",
+_UNITS = {
+    "": 1, "k": 1_000, "thousand": 1_000, "m": 1_000_000, "million": 1_000_000,
+    "b": 1_000_000_000, "billion": 1_000_000_000,
 }
+# A number with an optional unit. The unit has to end at a word boundary, or the
+# "b" of "raised $750 by crowdfunding" would make it 750 billion.
+_AMOUNT = r"([\d][\d.,]*\s?(?:thousand|million|billion|[kmb])?)(?![a-z])"
+_DASH_OR_TO = r"(?:-|\u2013|\u2014|\bto\b)"  # hyphen, en dash, em dash, "to"
+
+_RAISED = (
+    re.compile(rf"raised\s+\$?{_AMOUNT}"),
+    re.compile(rf"\${_AMOUNT}\s+raised"),
+)
+_REVENUE = re.compile(rf"\$?{_AMOUNT}\s+(?:in\s+)?(?:arr|revenue)")
+_NEED_RANGE = re.compile(rf"\$?{_AMOUNT}\s*{_DASH_OR_TO}\s*\$?{_AMOUNT}")
+
+_INDUSTRIES = [
+    ("health", "Healthcare technology"), ("hospital", "Healthcare technology"),
+    ("manufactur", "Advanced manufacturing"), ("aerospace", "Aerospace"),
+    ("water", "Water technology"), ("cyber", "Cybersecurity"),
+    ("marketplace", "Consumer marketplace"), ("youth", "Consumer / family services"),
+    ("education", "Education technology"),
+]
+_TECHNOLOGIES = [
+    ("ai", "AI"), ("machine learning", "Machine learning"), ("sensor", "Sensors"),
+    ("saas", "SaaS"), ("software", "Software"), ("platform", "Platform"),
+    ("marketplace", "Marketplace"),
+]
 
 
 def _money(tok: str) -> int:
-    tok = tok.replace(",", "").replace("$", "").strip().lower()
-    mult = 1
-    if tok.endswith("k"):
-        mult, tok = 1_000, tok[:-1]
-    elif tok.endswith("m"):
-        mult, tok = 1_000_000, tok[:-1]
-    elif tok.endswith("b"):
-        mult, tok = 1_000_000_000, tok[:-1]
+    """'$2.5M', '750k', '1,200,000', '3 million' -> whole dollars. 0 if unreadable."""
+    m = re.fullmatch(r"\$?\s*(\d[\d.,]*?)[.,]*\s*([a-z]*)", tok.strip().lower().rstrip(".,;"))
+    if not m or m.group(2) not in _UNITS:
+        return 0
     try:
-        return int(float(tok) * mult)
+        return int(float(m.group(1).replace(",", "")) * _UNITS[m.group(2)])
     except ValueError:
         return 0
 
 
 def _extract_mock(text: str) -> tuple[StartupProfile, list[FollowUpQuestion]]:
+    """Profile extraction without a language model: regular expressions and
+    keyword tables. It reads the common phrasings and nothing else."""
     t = text.lower()
     p = StartupProfile(description=text)
 
-    for name, code in _STATE_NAMES.items():
-        if name in t:
-            p.state = code
-            break
+    p.state = find_state(t)
 
     m = re.search(r"(\d+)[\s-]*(?:person|people|employees|employee)", t)
     if m:
         p.employees = int(m.group(1))
 
-    m = re.search(r"raised\s+\$?([\d.,]+\s?[kmb]?)", t) or re.search(
-        r"\$([\d.,]+\s?[kmb]?)\s+raised", t
-    )
+    m = _RAISED[0].search(t) or _RAISED[1].search(t)
     if m:
-        p.capital_raised_usd = _money(m.group(1))
+        p.capital_raised_usd = _money(m.group(1)) or None
 
-    m = re.search(r"\$?([\d.,]+\s?[kmb]?)\s+(?:in\s+)?(?:arr|revenue)", t)
+    m = _REVENUE.search(t)
     if m:
-        p.revenue_usd = _money(m.group(1))
+        p.revenue_usd = _money(m.group(1)) or None
 
-    m = re.search(r"\$?([\d.,]+\s?[kmb]?)\s*[-–—to]+\s*\$?([\d.,]+\s?[kmb]?)\s*(?:of|in)?\s*(?:non-dilutive|funding|capital|need)?", t)
-    if m and _money(m.group(1)) >= 1000:
-        p.capital_need_min_usd = _money(m.group(1))
-        p.capital_need_max_usd = _money(m.group(2))
-
-    for kw, industry in [
-        ("health", "Healthcare technology"), ("hospital", "Healthcare technology"),
-        ("manufactur", "Advanced manufacturing"), ("aerospace", "Aerospace"),
-        ("water", "Water technology"), ("cyber", "Cybersecurity"),
-        ("marketplace", "Consumer marketplace"), ("youth", "Consumer / family services"),
-        ("education", "Education technology"),
-    ]:
-        if kw in t:
-            p.industry = industry
+    # the first range that reads as money: "10 to 20 employees" is not a funding need
+    for m in _NEED_RANGE.finditer(t):
+        low, high = _money(m.group(1)), _money(m.group(2))
+        if low >= 1000 and high >= low:
+            p.capital_need_min_usd, p.capital_need_max_usd = low, high
             break
 
+    p.industry = next((name for kw, name in _INDUSTRIES if has_stem(t, kw)), None)
+
     tech = []
-    for kw, label in [("ai", "AI"), ("machine learning", "Machine learning"), ("sensor", "Sensors"),
-                      ("saas", "SaaS"), ("software", "Software"), ("platform", "Platform"),
-                      ("marketplace", "Marketplace")]:
-        if kw in t and label not in tech:
+    for kw, label in _TECHNOLOGIES:
+        if has_stem(t, kw) and label not in tech:
             tech.append(label)
     p.technology = tech
 
@@ -252,7 +261,7 @@ async def _score_claude(profile, candidates) -> tuple[dict[str, tuple[float, Fit
             "Score every candidate 0-100 and assign a fit tier: likely_fit (strong eligibility + "
             "topical match), potential_fit (plausible, eligibility must be verified), adjacent "
             "(related agency/theme but not this company's core), not_a_fit. Be honest: a weak "
-            "match must NOT be inflated — judges reward saying 'there probably isn't a strong "
+            "match must NOT be inflated - judges reward saying 'there probably isn't a strong "
             "match'. Never present scores as eligibility determinations."
         ),
         messages=[{
@@ -266,13 +275,13 @@ async def _score_claude(profile, candidates) -> tuple[dict[str, tuple[float, Fit
 
 
 def _score_mock(profile: StartupProfile, candidates) -> dict[str, tuple[float, FitTier, str]]:
-    """Semantic scoring with local embeddings — no API key needed."""
+    """Semantic scoring with local embeddings - no API key needed."""
     from . import embeddings
 
     query = " ".join(
         filter(None, [profile.description, profile.industry, " ".join(profile.technology or [])])
     )
-    texts = [f"{c['title']} — {c.get('agency', '')}" for c in candidates]
+    texts = [f"{c['title']} - {c.get('agency', '')}" for c in candidates]
     try:
         sims = embeddings.similarities(query, texts)
     except Exception:
@@ -339,7 +348,7 @@ def _explain_mock(profile: StartupProfile, opp: dict) -> Explanation:
     if "SBIR" in (opp.get("program") or ""):
         return Explanation(
             why_fit=(
-                f"SBIR/STTR is non-dilutive R&D funding reserved for US small businesses — your size "
+                f"SBIR/STTR is non-dilutive R&D funding reserved for US small businesses - your size "
                 f"and technology R&D in {ind} are exactly what this program exists for, and this agency "
                 "has repeatedly funded similar technology."
             ),
@@ -361,13 +370,13 @@ def _explain_mock(profile: StartupProfile, opp: dict) -> Explanation:
     if flag == "likely_ineligible":
         who = ", ".join(eligible[:4]) or "government and nonprofit entities"
         concerns = (
-            f"Heads up: the listed eligible applicants are {who} — a for-profit company is "
+            f"Heads up: the listed eligible applicants are {who} - a for-profit company is "
             "likely NOT directly eligible. The realistic play is partnering with an eligible "
             "applicant (a university or municipality) or treating this as market intelligence."
         )
     elif flag == "verify":
         concerns = (
-            "Eligibility is not explicit for for-profit companies ('Others' category) — read the "
+            "Eligibility is not explicit for for-profit companies ('Others' category) - read the "
             "Additional Information on Eligibility section before investing time."
         )
     else:
@@ -376,7 +385,7 @@ def _explain_mock(profile: StartupProfile, opp: dict) -> Explanation:
             "requirements."
         )
         if opp.get("cost_sharing"):
-            concerns += " Note: this program requires cost sharing — you must contribute matching funds."
+            concerns += " Note: this program requires cost sharing - you must contribute matching funds."
 
     llm_reason = (opp.get("llm_reason") or "").strip()
     if llm_reason:

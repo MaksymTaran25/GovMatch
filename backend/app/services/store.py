@@ -2,10 +2,10 @@
 here, so any other process can query it (via /graphql or pymongo directly).
 
 Collections (db `govmatch`):
-  sbir_awards    — bulk SBIR history (written by app.ingest.sbir_ingest)
-  opportunities  — every Grants.gov opportunity we fetched details for (upsert by source_id)
-  award_history  — USAspending recipient stats per CFDA set + state (upsert)
-  match_runs     — every profile + the map it produced (append-only)
+  sbir_awards    - bulk SBIR history (written by app.ingest.sbir_ingest)
+  opportunities  - every Grants.gov opportunity we fetched details for (upsert by source_id)
+  award_history  - USAspending recipient stats per CFDA set + state (upsert)
+  match_runs     - every profile + the map it produced (append-only)
 
 Writes are best-effort: mongod being down must never break a match request.
 """
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 from datetime import datetime, timezone
 from typing import Optional
@@ -50,7 +51,8 @@ def upsert_opportunities(opps: list[Opportunity]) -> None:
             doc = o.model_dump()
             doc["fit_tier"] = o.fit_tier.value
             doc["fetched_at"] = _now()
-            col.update_one({"source_id": o.source_id}, {"$set": doc}, upsert=True)
+            # a candidate is a live program: one the harvester archived is listed again
+            col.update_one({"source_id": o.source_id}, {"$set": doc, "$unset": {"archived_at": ""}}, upsert=True)
     except Exception:
         log.exception("warehouse: opportunity upsert failed")
 
@@ -125,7 +127,7 @@ def cached_history(cfda: list[str], state, fresh_hours: int):
 
 def all_live_opportunities() -> list[dict]:
     """Every non-archived Grants.gov opportunity in the warehouse (title-only forecasted
-    ones included) — the candidate universe for a match."""
+    ones included) - the candidate universe for a match."""
     try:
         return list(_db().opportunities.find({"source": "grants_gov", "archived_at": {"$exists": False}}, {"_id": 0}))
     except Exception:
@@ -144,18 +146,21 @@ def stored_opportunities(
 ) -> list[dict]:
     try:
         q: dict = {}
+        # the text is a search phrase, not a pattern: "c++" or "(a" must not reach the
+        # regex engine as written
         if search:
+            pattern = re.escape(search)
             q["$or"] = [
-                {"title": {"$regex": search, "$options": "i"}},
-                {"agency": {"$regex": search, "$options": "i"}},
-                {"summary": {"$regex": search, "$options": "i"}},
+                {"title": {"$regex": pattern, "$options": "i"}},
+                {"agency": {"$regex": pattern, "$options": "i"}},
+                {"summary": {"$regex": pattern, "$options": "i"}},
             ]
         if domain:
             q["domains"] = domain
         if eligibility:
             q["eligibility_flag"] = eligibility
         if agency:
-            q["agency"] = {"$regex": agency, "$options": "i"}
+            q["agency"] = {"$regex": re.escape(agency), "$options": "i"}
         return list(_db().opportunities.find(q, {"_id": 0}).sort("close_date", 1).limit(limit))
     except Exception:
         log.exception("warehouse: stored_opportunities read failed")

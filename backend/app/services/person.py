@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 from ..models import StartupProfile
 from . import llm
+from .states import STATE_CODES, find_state
 
 TEXT_KEYS = ("description", "about", "story", "bio", "summary", "company_description", "pitch", "what_we_do")
 INDUSTRY_KEYS = ("industry", "sector", "vertical", "market")
@@ -19,21 +20,6 @@ REVENUE_KEYS = ("revenue_usd", "revenue", "arr", "annual_revenue", "sales")
 RAISED_KEYS = ("capital_raised_usd", "raised", "funding_raised", "total_funding", "capital_raised")
 NEED_KEYS = ("capital_need_max_usd", "need", "funding_need", "looking_for", "seeking", "ask", "capital_need")
 TECH_KEYS = ("technology", "tech", "technologies", "keywords", "tags", "focus_areas")
-
-_STATE_CODES = {
-    "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR", "california": "CA",
-    "colorado": "CO", "connecticut": "CT", "delaware": "DE", "florida": "FL", "georgia": "GA",
-    "hawaii": "HI", "idaho": "ID", "illinois": "IL", "indiana": "IN", "iowa": "IA",
-    "kansas": "KS", "kentucky": "KY", "louisiana": "LA", "maine": "ME", "maryland": "MD",
-    "massachusetts": "MA", "michigan": "MI", "minnesota": "MN", "mississippi": "MS",
-    "missouri": "MO", "montana": "MT", "nebraska": "NE", "nevada": "NV", "new hampshire": "NH",
-    "new jersey": "NJ", "new mexico": "NM", "new york": "NY", "north carolina": "NC",
-    "north dakota": "ND", "ohio": "OH", "oklahoma": "OK", "oregon": "OR", "pennsylvania": "PA",
-    "rhode island": "RI", "south carolina": "SC", "south dakota": "SD", "tennessee": "TN",
-    "texas": "TX", "utah": "UT", "vermont": "VT", "virginia": "VA", "washington": "WA",
-    "west virginia": "WV", "wisconsin": "WI", "wyoming": "WY",
-}
-
 
 def _first(d: dict, keys: tuple) -> Any:
     for k in keys:
@@ -69,7 +55,7 @@ def _money_range(v: Any) -> tuple[Optional[int], Optional[int]]:
     if isinstance(v, (list, tuple)) and len(v) == 2:
         return _money(v[0]), _money(v[1])
     s = str(v)
-    parts = re.split(r"\s*(?:-|–|—|to)\s*", s)
+    parts = re.split(r"\s*(?:-|\u2013|\u2014|\bto\b)\s*", s)  # hyphen, en dash, em dash, "to"
     if len(parts) == 2:
         return _money(parts[0]), _money(parts[1])
     return None, _money(v)
@@ -77,14 +63,10 @@ def _money_range(v: Any) -> tuple[Optional[int], Optional[int]]:
 
 def _state(v: Any) -> Optional[str]:
     s = str(v).strip()
-    m = re.search(r"\b([A-Z]{2})\b", s)
-    if m and m.group(1) in _STATE_CODES.values():
-        return m.group(1)
-    low = s.lower()
-    for name, code in _STATE_CODES.items():
-        if name in low:
+    for code in re.findall(r"\b([A-Z]{2})\b", s):
+        if code in STATE_CODES.values():
             return code
-    return None
+    return find_state(s)
 
 
 def _intish(v: Any) -> Optional[int]:

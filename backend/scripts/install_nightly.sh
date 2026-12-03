@@ -20,7 +20,7 @@ case "${1:-install}" in
     exit 0 ;;
   run-now)
     launchctl kickstart -k "gui/$(id -u)/$LABEL"
-    echo "kicked $LABEL — tail $LOG_DIR/harvest.log"
+    echo "kicked $LABEL - tail $LOG_DIR/harvest.log"
     exit 0 ;;
 esac
 
@@ -47,5 +47,5 @@ EOF
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-echo "installed $LABEL — runs daily at 00:00; logs in $LOG_DIR"
+echo "installed $LABEL - runs daily at 00:00; logs in $LOG_DIR"
 launchctl print "gui/$(id -u)/$LABEL" | grep -E "state|last exit" | head -3 || true

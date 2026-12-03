@@ -1,9 +1,15 @@
 """Local semantic similarity via fastembed (BAAI/bge-small-en-v1.5, ONNX, no API)."""
 from __future__ import annotations
 
+import os
 import threading
+from pathlib import Path
 
 import numpy as np
+
+# fastembed keeps its models in the system temp folder unless told otherwise, and the
+# system empties that folder. backend/data/ is not tracked by git.
+CACHE_DIR = os.environ.get("FASTEMBED_CACHE_PATH") or str(Path(__file__).resolve().parents[2] / "data" / "models")
 
 _model = None
 _lock = threading.Lock()
@@ -16,7 +22,7 @@ def _get_model():
             if _model is None:
                 from fastembed import TextEmbedding
 
-                _model = TextEmbedding("BAAI/bge-small-en-v1.5")
+                _model = TextEmbedding("BAAI/bge-small-en-v1.5", cache_dir=CACHE_DIR)
     return _model
 
 
